@@ -245,11 +245,11 @@ export default function AdminClientsPage() {
             <button className={`rp-sort-option ${sortKey==="owner"?"active":""}`} onClick={()=>{setSortKey("owner");setSortOpen(false)}}><UserCheck size={16}/>Owner</button>
           </div>}
         </div>
+        <SelectAllCheckbox rows={visible} selectedIds={selectedIds} setSelectedIds={setSelectedIds} />
       </section>
 
       <section className="ac-table-card">
-        <SelectAllCheckbox rows={visible} selectedIds={selectedIds} setSelectedIds={setSelectedIds} mobile />
-        <div className="ac-table-head"><div className="bulk-client-heading"><SelectAllCheckbox rows={visible} selectedIds={selectedIds} setSelectedIds={setSelectedIds} />Client</div><div>Owner</div><div>Status / Expire</div><div>Inbound</div><div>Data Usage</div><div/></div>
+        <div className="ac-table-head"><div>Client</div><div>Owner</div><div>Status / Expire</div><div>Inbound</div><div>Data Usage</div><div/></div>
         {visible.map(c=>{
           const percent = c.limit_bytes > 0 ? Math.min(100, c.usage_percent) : 0;
           return <div className="ac-row" key={c.id}>

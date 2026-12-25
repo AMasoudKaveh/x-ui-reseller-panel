@@ -258,11 +258,11 @@ export default function RepresentativesPage({scope="admin"}:{scope?:"admin"|"res
               {([['username','Username',UsersRound],['created','Created at',CalendarDays],['updated','Edited at',PencilLine],['usage','Data Usage',Database],['users','Users',UsersRound]] as const).map(([key,label,Icon])=><button key={key} className={`rp-sort-option ${sortKey===key?"active":""}`} onClick={()=>{setSortKey(key);setSortOpen(false)}}><Icon size={16}/><span>{label}</span></button>)}
             </div>}
           </div>
+          {!isReseller && <SelectAllCheckbox rows={visible} selectedIds={selectedIds} setSelectedIds={setSelectedIds} />}
         </section>
 
         <section className="rp-table-card">
-          {!isReseller && <SelectAllCheckbox rows={visible} selectedIds={selectedIds} setSelectedIds={setSelectedIds} mobile />}
-          <div className="rp-table-head"><div className="bulk-client-heading">{!isReseller && <SelectAllCheckbox rows={visible} selectedIds={selectedIds} setSelectedIds={setSelectedIds} />}Representative</div><div>Status</div><div>Traffic Usage</div><div>Users</div><div>Allowed Inbounds</div><div/></div>
+          <div className="rp-table-head"><div>Representative</div><div>Status</div><div>Traffic Usage</div><div>Users</div><div>Allowed Inbounds</div><div/></div>
           {visible.map(rep => {
             const usedGB = bytesToGB(rep.used_bytes);
             const quotaGB = bytesToGB(rep.quota_bytes);

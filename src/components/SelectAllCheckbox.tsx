@@ -1,12 +1,11 @@
 import { useLayoutEffect, useRef, type Dispatch, type SetStateAction } from "react";
 
 export default function SelectAllCheckbox({
-  rows, selectedIds, setSelectedIds, mobile = false,
+  rows, selectedIds, setSelectedIds,
 }: {
   rows: ReadonlyArray<{ id: number }>;
   selectedIds: Set<number>;
   setSelectedIds: Dispatch<SetStateAction<Set<number>>>;
-  mobile?: boolean;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const selectedCount = rows.filter(row => selectedIds.has(row.id)).length;
@@ -16,14 +15,11 @@ export default function SelectAllCheckbox({
     if (inputRef.current) inputRef.current.indeterminate = selectedCount > 0 && !allSelected;
   }, [selectedCount, allSelected]);
 
-  if (mobile && !rows.length) return null;
-
   return (
-    <label className={mobile ? "up-check mobile-select-all" : "up-check"}>
+    <label className="up-select-all">
       <input
         ref={inputRef}
         type="checkbox"
-        aria-label="Select all"
         disabled={!rows.length}
         checked={allSelected}
         onChange={event => {
@@ -38,8 +34,7 @@ export default function SelectAllCheckbox({
           });
         }}
       />
-      <span aria-hidden="true" />
-      {mobile && <strong>Select all</strong>}
+      <span>Select all</span>
     </label>
   );
 }

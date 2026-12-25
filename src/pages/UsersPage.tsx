@@ -1256,6 +1256,7 @@ const [
 
           </div>
 
+          <SelectAllCheckbox rows={sortedUsers} selectedIds={selectedIds} setSelectedIds={setSelectedIds} />
         </section>
 
 
@@ -1264,15 +1265,13 @@ const [
             up-table-card
           "
         >
-
-          <SelectAllCheckbox rows={sortedUsers} selectedIds={selectedIds} setSelectedIds={setSelectedIds} mobile />
           <div
             className="
               up-table-head
             "
           >
 
-            <SelectAllCheckbox rows={sortedUsers} selectedIds={selectedIds} setSelectedIds={setSelectedIds} />
+            <div />
 
 
             <div>

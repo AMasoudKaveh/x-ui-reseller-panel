@@ -39,20 +39,30 @@
 .bulk-action-button:hover { border-color: var(--accent); color: var(--accent); }
 .bulk-delete-button { border-color: color-mix(in srgb, #ef4444 46%, transparent); color: #ff6b6b; }
 .bulk-delete-button:disabled { opacity: .58; cursor: wait; }
-.bulk-client-heading { display: flex; align-items: center; gap: 12px; }
-.up-check.mobile-select-all { display: none; }
-.up-check input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
-.up-check input:indeterminate + span {
-  display: grid;
-  place-items: center;
-  border-color: var(--accent);
+.up-select-all {
+  display: inline-flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 9px;
+  justify-self: start;
+  min-height: 44px;
+  padding-inline: 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
 }
-.up-check input:indeterminate + span::before {
-  content: "";
-  width: 8px;
-  height: 2px;
-  background: var(--accent);
+.up-select-all input {
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: var(--accent);
 }
+.up-select-all input:disabled + span { color: var(--muted); }
 
 .bulk-backdrop {
   position: fixed;
@@ -617,20 +627,6 @@
   .rp-table-head,
   .ac-table-head {
     display: none !important;
-  }
-
-  .up-check.mobile-select-all {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    width: fit-content;
-    min-height: 44px;
-    padding-inline: 14px;
-    margin-bottom: 10px;
-    border: 1px solid var(--border);
-    border-radius: 9px;
-    background: var(--surface);
-    font-size: 13px;
   }
 
   .rp-row,
