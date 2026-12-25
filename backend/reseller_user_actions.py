@@ -13,7 +13,7 @@ from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit, urlunsp
 import qrcode
 import qrcode.image.svg
 from fastapi import APIRouter, Cookie, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PositiveInt
 
 from backend.reseller_profile import SESSION_COOKIE, connect_db, get_reseller_from_session
 from backend.reseller_users import ensure_users_schema
@@ -67,7 +67,8 @@ class BulkDeleteBody(BaseModel):
 
 class BulkAttachInboundBody(BaseModel):
     client_ids: list[int] = Field(default_factory=list, min_length=1, max_length=5000)
-    inbound_id: int = Field(gt=0)
+    inbound_id: PositiveInt | None = None
+    inbound_ids: list[PositiveInt] = Field(default_factory=list)
 
 
 class DisabledCleanupBody(BaseModel):
@@ -201,6 +202,33 @@ def inbound_ids_for(panel: dict, local: dict) -> list[int]:
     return parse_ids(local.get("inbound_ids"))
 
 
+def confirmed_inbound_ids(raw: dict, client: dict) -> list[int] | None:
+    for data in (raw.get("obj"), raw.get("data"), raw.get("result"), raw, client):
+        if not isinstance(data, dict):
+            continue
+        for key in ("inboundIds", "inbound_ids", "inbounds"):
+            value = data.get(key)
+            if isinstance(value, (list, str)):
+                return parse_ids(value)
+    return None
+
+
+def read_attached_inbounds(xui: XUIClient, email: str, previous_ids: list[int]) -> list[int]:
+    raw, panel = panel_get(xui, email)
+    attached = confirmed_inbound_ids(raw, panel)
+    if attached is None or not set(previous_ids).issubset(attached):
+        raise XUIError("X-UI did not confirm the client's attached inbounds")
+    return attached
+
+
+def inbound_attachment_result(requested_ids: list[int], attached: list[int]) -> dict:
+    return {
+        "inbound_ids": attached,
+        "added_inbound_ids": [inbound_id for inbound_id in requested_ids if inbound_id in attached],
+        "missing_inbound_ids": [inbound_id for inbound_id in requested_ids if inbound_id not in attached],
+    }
+
+
 def strip_internal_comment(value) -> str:
     out = []
     for raw in str(value or "").split("|"):
@@ -236,12 +264,34 @@ def validate_inbounds(rep_id: int, requested: list[int], xui: XUIClient) -> list
 
 
 def _safe_update_unlocked(
-    *, xui: XUIClient, local: dict, rep_id: int, inbound_ids=None,
+    *, xui: XUIClient, local: dict, rep_id: int, inbound_ids=None, add_inbound_ids=None,
     total_bytes=None, expiry_ms=None, limit_ip=None, enabled=None,
     comment=None, telegram_id=None, sub_override=None,
 ) -> dict:
     email = str(local.get("email") or "").strip()
-    _, panel = panel_get(xui, email)
+    raw, panel = panel_get(xui, email)
+    if add_inbound_ids is not None:
+        current_ids = confirmed_inbound_ids(raw, panel)
+        if current_ids is None:
+            raise XUIError("X-UI did not provide the client's attached inbounds")
+        missing_ids = [inbound_id for inbound_id in add_inbound_ids if inbound_id not in current_ids]
+        if not missing_ids:
+            return {"skipped": True, "inbound_ids": current_ids}
+
+        # Record the current counters before modifying X-UI membership.
+        from backend.reseller_live_quota import sync_client_for_mutation
+
+        if not sync_client_for_mutation(int(local["id"])).get("ok"):
+            raise HTTPException(502, "Verified traffic sync failed; user was not modified")
+        # Use the additive endpoint when available so no other client fields are written.
+        attach_result = xui.attach(email, missing_ids)
+        attached = read_attached_inbounds(xui, email, current_ids)
+        result = inbound_attachment_result(missing_ids, attached)
+        if attach_result.get("ok") or result["added_inbound_ids"]:
+            return result
+        # Older panels may only accept inbound membership on the update endpoint.
+        inbound_ids = current_ids + missing_ids
+
     uid = safe_uuid(panel, local)
     if not uid:
         raise XUIError("Valid client UUID could not be found. Update cancelled to protect the client.")
@@ -283,6 +333,13 @@ def _safe_update_unlocked(
     for name, payload in attempts:
         try:
             resp = xui.request("POST", "/panel/api/clients/update/" + quote(email, safe=""), json=payload)
+        except Exception as e:
+            errors.append(f"{name}: {e}")
+            continue
+        if add_inbound_ids is not None:
+            attached = read_attached_inbounds(xui, email, current_ids)
+            return inbound_attachment_result(missing_ids, attached)
+        try:
             attach_result = {
                 "ok": True,
                 "skipped": True,
@@ -313,7 +370,7 @@ def _safe_update_unlocked(
 
 
 def safe_update(
-    *, xui: XUIClient, local: dict, rep_id: int, inbound_ids=None,
+    *, xui: XUIClient, local: dict, rep_id: int, inbound_ids=None, add_inbound_ids=None,
     total_bytes=None, expiry_ms=None, limit_ip=None, enabled=None,
     comment=None, telegram_id=None, sub_override=None,
 ) -> dict:
@@ -330,6 +387,7 @@ def safe_update(
             local=local,
             rep_id=rep_id,
             inbound_ids=inbound_ids,
+            add_inbound_ids=add_inbound_ids,
             total_bytes=total_bytes,
             expiry_ms=expiry_ms,
             limit_ip=limit_ip,
@@ -790,37 +848,35 @@ def bulk_attach_inbound(body: BulkAttachInboundBody, xui_session: str | None = C
     rep = get_reseller_from_session(xui_session)
     rep_id = int(rep["id"])
     xui = XUIClient()
-    inbound_id = validate_inbounds(rep_id, [body.inbound_id], xui)[0]
+    requested = [*body.inbound_ids]
+    if body.inbound_id is not None:
+        requested.append(body.inbound_id)
+    inbound_ids = validate_inbounds(rep_id, requested, xui)
     client_ids = list(dict.fromkeys(int(value) for value in body.client_ids if int(value) > 0))
     updated: list[dict] = []
     skipped: list[dict] = []
     errors: list[dict] = []
 
-    # Every client is synchronised immediately before mutation. This preserves
-    # the last verified x-ui counters in the cumulative ledger even when a
-    # large selection is changed at once.
-    from backend.reseller_live_quota import sync_client_for_mutation
-
     for client_id in client_ids:
         try:
             local = owned_user(client_id, rep_id)
-            current = parse_ids(local.get("inbound_ids"))
-            if inbound_id in current:
+            result = safe_update(xui=xui, local=local, rep_id=rep_id, add_inbound_ids=inbound_ids)
+            if result["inbound_ids"] != parse_ids(local.get("inbound_ids")):
+                with connect_db() as con:
+                    con.execute(
+                        """UPDATE clients SET inbound_ids=?,updated_at=?
+                           WHERE id=? AND seller_rep_id=? AND COALESCE(status,'')!='deleted'""",
+                        (json.dumps(result["inbound_ids"]), now_text(), client_id, rep_id),
+                    )
+                    con.commit()
+            if result.get("skipped"):
                 skipped.append({"id": client_id, "username": local.get("email"), "detail": "Already attached"})
                 continue
-            sync_result = sync_client_for_mutation(client_id)
-            if not sync_result.get("ok"):
-                raise HTTPException(502, "Verified traffic sync failed; user was not modified")
-            merged = current + [inbound_id]
-            result = safe_update(xui=xui, local=local, rep_id=rep_id, inbound_ids=merged)
-            client = result["client"]
-            with connect_db() as con:
-                con.execute(
-                    "UPDATE clients SET uuid=?,sub_id=?,inbound_ids=?,updated_at=? WHERE id=? AND seller_rep_id=?",
-                    (client["id"], client["subId"], json.dumps(merged), now_text(), client_id, rep_id),
-                )
-                con.commit()
-            updated.append({"id": client_id, "username": local.get("email")})
+            missing = result["missing_inbound_ids"]
+            if missing:
+                errors.append({"id": client_id, "detail": f"X-UI did not confirm inbound IDs: {', '.join(map(str, missing))}"})
+            if result["added_inbound_ids"]:
+                updated.append({"id": client_id, "username": local.get("email")})
         except HTTPException as exc:
             errors.append({"id": client_id, "detail": str(exc.detail)})
         except Exception as exc:

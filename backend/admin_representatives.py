@@ -12,7 +12,7 @@ from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, Cookie, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PositiveInt
 
 from backend.reseller_profile import (
     SESSION_COOKIE,
@@ -62,7 +62,8 @@ class RepresentativeRechargeBody(BaseModel):
 
 class BulkAttachRepresentativeInboundBody(BaseModel):
     representative_ids: list[int] = Field(default_factory=list, min_length=1, max_length=5000)
-    inbound_id: int = Field(gt=0)
+    inbound_id: PositiveInt | None = None
+    inbound_ids: list[PositiveInt] = Field(default_factory=list)
 
 
 def now_text() -> str:
@@ -1192,13 +1193,30 @@ def bulk_attach_representative_inbound(
 ):
     require_admin(xui_session)
     ensure_admin_schema()
-    inbound_id = validate_allowed_inbounds([body.inbound_id])[0]
-    rep_ids = list(dict.fromkeys(int(value) for value in body.representative_ids if int(value) > 0))
+    requested = [*body.inbound_ids]
+    if body.inbound_id is not None:
+        requested.append(body.inbound_id)
+    if not requested:
+        raise HTTPException(400, "Select at least one inbound")
+    inbound_ids = validate_allowed_inbounds(requested)
+    rep_ids = list(dict.fromkeys(value for value in body.representative_ids if value > 0))
     updated: list[dict[str, Any]] = []
     skipped: list[dict[str, Any]] = []
     errors: list[dict[str, Any]] = []
 
     with connect_db() as con:
+        con.execute("BEGIN IMMEDIATE")
+        # Parents selected in this batch must receive access before their children.
+        depths = dict(con.execute("""
+            WITH RECURSIVE tree(id, depth) AS (
+                SELECT id, 0 FROM representatives WHERE COALESCE(parent_rep_id, 0)=0
+                UNION ALL
+                SELECT r.id, tree.depth + 1 FROM representatives r
+                JOIN tree ON r.parent_rep_id=tree.id
+            )
+            SELECT id, depth FROM tree
+        """).fetchall())
+        rep_ids.sort(key=lambda rep_id: depths.get(rep_id, len(depths)))
         for rep_id in rep_ids:
             row = con.execute(
                 "SELECT * FROM representatives WHERE id=? AND COALESCE(deleted_at,'')=''",
@@ -1216,7 +1234,8 @@ def bulk_attach_representative_inbound(
                 continue
 
             current = parse_inbound_ids(raw_ids)
-            if inbound_id in current:
+            missing = [inbound_id for inbound_id in inbound_ids if inbound_id not in current]
+            if not missing:
                 skipped.append({"id": rep_id, "username": row["username"], "detail": "Already attached"})
                 continue
 
@@ -1230,11 +1249,19 @@ def bulk_attach_representative_inbound(
                     errors.append({"id": rep_id, "detail": "Parent representative not found"})
                     continue
                 parent_raw = parent["allowed_inbound_ids"]
-                if parent_raw is not None and str(parent_raw).strip() != "" and inbound_id not in parse_inbound_ids(parent_raw):
-                    errors.append({"id": rep_id, "detail": "Parent representative does not have this inbound"})
-                    continue
+                if parent_raw is not None and str(parent_raw).strip() != "":
+                    parent_ids = set(parse_inbound_ids(parent_raw))
+                    blocked = [inbound_id for inbound_id in missing if inbound_id not in parent_ids]
+                    if blocked:
+                        errors.append({
+                            "id": rep_id,
+                            "detail": f"Parent representative does not have inbound IDs: {', '.join(map(str, blocked))}",
+                        })
+                        missing = [inbound_id for inbound_id in missing if inbound_id in parent_ids]
+                        if not missing:
+                            continue
 
-            merged = current + [inbound_id]
+            merged = current + missing
             con.execute(
                 "UPDATE representatives SET allowed_inbound_ids=?, updated_at=? WHERE id=?",
                 (json.dumps(merged), now_text(), rep_id),

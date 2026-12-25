@@ -45,6 +45,7 @@ import SubscriptionModal
 
 import BulkAttachInboundModal
   from "../components/BulkAttachInboundModal";
+import SelectAllCheckbox from "../components/SelectAllCheckbox";
 
 import DisabledCleanupModal
   from "../components/DisabledCleanupModal";
@@ -743,12 +744,12 @@ const [
     }
   };
 
-  const attachSelected = async (inboundId: number) => {
+  const attachSelected = async (inboundIds: number[]) => {
     const ids = Array.from(selectedIds);
     if (!ids.length) return;
     setBulkAttaching(true);
     try {
-      const result = await attachInboundBulk(ids, inboundId);
+      const result = await attachInboundBulk(ids, inboundIds);
       setSelectedIds(new Set(result.errors.map(item => item.id)));
       setBulkAttachOpen(false);
       showGlobalToast(result.errors.length
@@ -1264,34 +1265,14 @@ const [
           "
         >
 
+          <SelectAllCheckbox rows={sortedUsers} selectedIds={selectedIds} setSelectedIds={setSelectedIds} mobile />
           <div
             className="
               up-table-head
             "
           >
 
-            <label
-              className="
-                up-check
-              "
-            >
-
-              <input
-                type="checkbox"
-                checked={visibleUsers.length > 0 && visibleUsers.every(user => selectedIds.has(user.id))}
-                onChange={event => {
-                  const checked = event.target.checked;
-                  setSelectedIds(current => {
-                    const next = new Set(current);
-                    visibleUsers.forEach(user => checked ? next.add(user.id) : next.delete(user.id));
-                    return next;
-                  });
-                }}
-              />
-
-              <span />
-
-            </label>
+            <SelectAllCheckbox rows={sortedUsers} selectedIds={selectedIds} setSelectedIds={setSelectedIds} />
 
 
             <div>

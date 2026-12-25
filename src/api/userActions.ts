@@ -112,7 +112,7 @@ export async function removeUsersBulk(clientIds: number[]): Promise<{
   });
 }
 
-export async function attachInboundBulk(clientIds: number[], inboundId: number): Promise<{
+export async function attachInboundBulk(clientIds: number[], inboundIds: number[]): Promise<{
   ok: boolean;
   updated: Array<{ id: number; username: string }>;
   skipped: Array<{ id: number; username?: string; detail: string }>;
@@ -120,7 +120,7 @@ export async function attachInboundBulk(clientIds: number[], inboundId: number):
 }> {
   return request("/api/reseller/users/bulk-attach-inbound", {
     method: "POST",
-    body: JSON.stringify({ client_ids: clientIds, inbound_id: inboundId }),
+    body: JSON.stringify({ client_ids: clientIds, inbound_ids: inboundIds }),
   });
 }
 

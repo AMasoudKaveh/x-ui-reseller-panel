@@ -45,6 +45,7 @@ import {
   type RepresentativeDeletionPreview,
 } from "../../api/adminRepresentatives";
 import BulkAttachInboundModal from "../../components/BulkAttachInboundModal";
+import SelectAllCheckbox from "../../components/SelectAllCheckbox";
 
 type SortKey = "username" | "created" | "updated" | "usage" | "users";
 
@@ -155,12 +156,12 @@ export default function RepresentativesPage({scope="admin"}:{scope?:"admin"|"res
     return next;
   });
 
-  const attachInboundToSelected = async (inboundId:number) => {
+  const attachInboundToSelected = async (inboundIds: number[]) => {
     const ids = Array.from(selectedIds);
     if (!ids.length || isReseller) return;
     setBulkAttaching(true);
     try {
-      const result = await bulkAttachAdminRepresentativeInbound(ids, inboundId);
+      const result = await bulkAttachAdminRepresentativeInbound(ids, inboundIds);
       setSelectedIds(new Set(result.errors.map(item => item.id)));
       setBulkAttachOpen(false);
       showToast(result.errors.length
@@ -236,7 +237,7 @@ export default function RepresentativesPage({scope="admin"}:{scope?:"admin"|"res
       <header className="page-header users-header">
         <div><div className="page-title-row"><h1>{isReseller?"Sub-representatives":"Representatives"}</h1><span className="help-chip">?</span></div><p>{isReseller?"Manage your direct reseller network and subtree traffic":"Manage reseller accounts, quota and inbound access"}</p></div>
         <div className="users-header-actions">
-          {!isReseller && selectedIds.size ? <button className="bulk-action-button" type="button" onClick={()=>setBulkAttachOpen(true)}><Server size={19}/>Add Inbound ({selectedIds.size})</button> : null}
+          {!isReseller && selectedIds.size ? <button className="bulk-action-button" type="button" onClick={()=>setBulkAttachOpen(true)}><Server size={19}/>{`Add Inbound (${selectedIds.size})`}</button> : null}
           <button className="up-create-button" type="button" onClick={()=>setCreateOpen(true)}><Plus size={20}/>Create Representative</button>
         </div>
       </header>
@@ -260,7 +261,8 @@ export default function RepresentativesPage({scope="admin"}:{scope?:"admin"|"res
         </section>
 
         <section className="rp-table-card">
-          <div className="rp-table-head"><div className="bulk-client-heading">{!isReseller?<label className="up-check"><input type="checkbox" checked={visible.length>0&&visible.every(rep=>selectedIds.has(rep.id))} onChange={event=>{const checked=event.target.checked;setSelectedIds(current=>{const next=new Set(current);visible.forEach(rep=>checked?next.add(rep.id):next.delete(rep.id));return next})}}/><span/></label>:null}Representative</div><div>Status</div><div>Traffic Usage</div><div>Users</div><div>Allowed Inbounds</div><div/></div>
+          {!isReseller && <SelectAllCheckbox rows={visible} selectedIds={selectedIds} setSelectedIds={setSelectedIds} mobile />}
+          <div className="rp-table-head"><div className="bulk-client-heading">{!isReseller && <SelectAllCheckbox rows={visible} selectedIds={selectedIds} setSelectedIds={setSelectedIds} />}Representative</div><div>Status</div><div>Traffic Usage</div><div>Users</div><div>Allowed Inbounds</div><div/></div>
           {visible.map(rep => {
             const usedGB = bytesToGB(rep.used_bytes);
             const quotaGB = bytesToGB(rep.quota_bytes);

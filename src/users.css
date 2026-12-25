@@ -22,6 +22,7 @@
 
 .bulk-inbound-modal{width:min(620px,calc(100vw - 32px));max-height:min(760px,calc(100vh - 32px));display:flex;flex-direction:column}
 .bulk-inbound-body{min-height:0;overflow:auto;padding:24px}
+.bulk-inbound-selection{margin:0 0 10px;color:var(--muted);font-size:13px}
 .bulk-inbound-body .cu-inbound-list{max-height:430px;overflow:auto}
 .bulk-inbound-empty{padding:32px 16px;text-align:center;color:#898d94}
 @media(max-width:760px){.bulk-inbound-modal{width:100vw;height:100dvh;max-height:100dvh}.bulk-inbound-body{padding:18px;flex:1}.bulk-inbound-body .cu-inbound-list{max-height:none}.bulk-inbound-modal .cu-footer{padding-bottom:max(18px,env(safe-area-inset-bottom))}}

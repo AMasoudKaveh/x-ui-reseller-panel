@@ -160,6 +160,11 @@ const EXACT_FA: Record<string, string> = {
   "Select all":
     "انتخاب همه",
 
+  "Add Inbound": "افزودن اینباند",
+  "Selected items": "موارد انتخاب‌شده",
+  "Selected inbounds": "اینباندهای انتخاب‌شده",
+  "Applying…": "در حال اعمال…",
+
   "Search inbounds":
     "جستجوی اینباند",
 
@@ -800,6 +805,9 @@ export function translateUiText(
 
   let match:
     RegExpMatchArray | null;
+
+  match = text.match(/^Add Inbound \((\d+)\)$/i);
+  if (match) return `افزودن اینباند (${match[1]})`;
 
 
   match = text.match(

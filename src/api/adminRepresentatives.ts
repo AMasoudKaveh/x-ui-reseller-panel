@@ -151,10 +151,10 @@ export type BulkAttachInboundResult = {
   errors: Array<{ id: number; detail: string }>;
 };
 
-export async function bulkAttachAdminRepresentativeInbound(representativeIds: number[], inboundId: number): Promise<BulkAttachInboundResult> {
+export async function bulkAttachAdminRepresentativeInbound(representativeIds: number[], inboundIds: number[]): Promise<BulkAttachInboundResult> {
   return api<BulkAttachInboundResult>("/api/admin/representatives/bulk-attach-inbound", {
     method: "POST",
-    body: JSON.stringify({ representative_ids: representativeIds, inbound_id: inboundId }),
+    body: JSON.stringify({ representative_ids: representativeIds, inbound_ids: inboundIds }),
   });
 }
 

@@ -19,6 +19,7 @@ import {
 import AdminModifyUserModal from "../../components/AdminModifyUserModal";
 import AdminSubscriptionModal from "../../components/AdminSubscriptionModal";
 import BulkUserModal from "../../components/BulkUserModal";
+import SelectAllCheckbox from "../../components/SelectAllCheckbox";
 
 type SortKey = "created" | "username" | "owner";
 
@@ -247,7 +248,8 @@ export default function AdminClientsPage() {
       </section>
 
       <section className="ac-table-card">
-        <div className="ac-table-head"><div className="bulk-client-heading"><label className="up-check"><input type="checkbox" checked={visible.length > 0 && visible.every(client => selectedIds.has(client.id))} onChange={event => { const checked = event.target.checked; setSelectedIds(current => { const next = new Set(current); visible.forEach(client => checked ? next.add(client.id) : next.delete(client.id)); return next; }); }}/><span/></label>Client</div><div>Owner</div><div>Status / Expire</div><div>Inbound</div><div>Data Usage</div><div/></div>
+        <SelectAllCheckbox rows={visible} selectedIds={selectedIds} setSelectedIds={setSelectedIds} mobile />
+        <div className="ac-table-head"><div className="bulk-client-heading"><SelectAllCheckbox rows={visible} selectedIds={selectedIds} setSelectedIds={setSelectedIds} />Client</div><div>Owner</div><div>Status / Expire</div><div>Inbound</div><div>Data Usage</div><div/></div>
         {visible.map(c=>{
           const percent = c.limit_bytes > 0 ? Math.min(100, c.usage_percent) : 0;
           return <div className="ac-row" key={c.id}>
