@@ -9,6 +9,7 @@ export type AdminClientRow = {
   expires_in: string;
   expire_at_ms: number;
   used_bytes: number;
+  total_used_bytes?: number;
   limit_bytes: number;
   usage_percent: number;
   inbound_ids: number[];

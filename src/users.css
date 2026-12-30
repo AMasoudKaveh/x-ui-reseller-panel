@@ -2595,3 +2595,19 @@
   }
 
 }
+
+.client-usage-caption {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  margin-bottom: 5px;
+  font-size: 11px;
+  line-height: 1.4;
+}
+.client-usage-caption.lifetime {
+  order: 3;
+  color: var(--muted, #a7a9ae);
+  margin: 5px 0 0;
+}
+.client-usage-caption bdi { font-variant-numeric: tabular-nums; }

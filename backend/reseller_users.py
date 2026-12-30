@@ -686,7 +686,6 @@ def reseller_users(
             0,
             int(
                 row["panel_used_live_bytes"]
-                or row["panel_used_bytes"]
                 or 0
             ),
         )

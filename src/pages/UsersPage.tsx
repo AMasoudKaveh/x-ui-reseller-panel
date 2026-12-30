@@ -72,9 +72,7 @@ import {
   type UsersSummary
 } from "../api/users";
 
-import {
-  formatBytes
-} from "../utils/formatBytes";
+import ClientUsage from "../components/ClientUsage";
 
 import "../users.css";
 
@@ -1341,49 +1339,6 @@ const [
                             );
 
 
-                          const limitText =
-                            user
-                              .traffic_limit_bytes
-                            > 0
-
-                              ? formatBytes(
-                                  user
-                                    .traffic_limit_bytes
-                                )
-
-                              : "Unlimited";
-
-
-                          const usedText =
-                            formatBytes(
-                              user.used_bytes
-                            );
-
-
-                          const totalText =
-                            formatBytes(
-                              user
-                                .total_used_bytes
-                            );
-
-
-                          const usageWidth =
-                            user
-                              .traffic_limit_bytes
-                            > 0
-
-                              ? Math.min(
-                                  100,
-                                  Math.max(
-                                    0,
-                                    user
-                                      .usage_percent
-                                  )
-                                )
-
-                              : 0;
-
-
                           return (
 
                             <div
@@ -1511,82 +1466,11 @@ const [
                               </div>
 
 
-                              <div
-                                className="
-                                  up-usage-cell
-                                "
-                              >
-
-                                <div
-                                  className="
-                                    up-mobile-usage-line
-                                  "
-                                >
-                                  <span>
-                                    {usedText}
-                                  </span>
-
-                                  <span>
-                                    {limitText}
-                                  </span>
-                                </div>
-
-
-                                <div
-                                  className="
-                                    up-usage-progress
-                                  "
-                                >
-
-                                  <div
-                                    className="
-                                      up-usage-fill
-                                    "
-                                    style={{
-                                      width:
-                                        `${usageWidth}%`
-                                    }}
-                                  />
-
-                                </div>
-
-
-                                <div
-                                  className="
-                                    up-usage-line
-                                  "
-                                >
-
-                                  <span>
-
-                                    {
-                                      usedText
-                                    }
-
-                                    {" / "}
-
-                                    {
-                                      limitText
-                                    }
-
-                                  </span>
-
-
-                                  <span>
-
-                                    Total:
-                                    {" "}
-
-                                    {
-                                      totalText
-                                    }
-
-                                  </span>
-
-                                </div>
-
-                              </div>
-
+                              <ClientUsage
+                                used={user.used_bytes}
+                                limit={user.traffic_limit_bytes}
+                                lifetime={user.total_used_bytes}
+                              />
 
                               <div
                                 className="

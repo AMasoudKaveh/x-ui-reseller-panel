@@ -34,6 +34,7 @@ from backend.reseller_user_actions import (
     panel_get,
     parse_ids,
     require_verified_client_sync,
+    reset_verified_usage,
     safe_sub,
     safe_update,
     safe_uuid,
@@ -317,8 +318,8 @@ def _can_enable(
         return False, "Client is expired. Extend expiry before enabling."
 
     limit_value = to_int(total_bytes if total_bytes is not None else local.get("total_limit_bytes"), 0)
-    cumulative = to_int(local.get("cumulative_used_bytes"), 0)
-    if limit_value > 0 and cumulative >= limit_value:
+    current = to_int(local.get("panel_used_bytes"), 0)
+    if limit_value > 0 and current >= limit_value:
         return False, "Client traffic limit is exhausted. Increase the client limit before enabling."
 
     # A representative-admin hold should normally be cleared by activating the
@@ -358,14 +359,9 @@ def _update_local_lifecycle(
     total_bytes: int,
     expiry_ms: int,
 ) -> None:
-    cumulative_row = None
-    if table_exists(con, "traffic_ledger"):
-        cumulative_row = con.execute(
-            "SELECT cumulative_used_bytes FROM traffic_ledger WHERE client_id=?",
-            (int(client_id),),
-        ).fetchone()
-    cumulative = to_int(cumulative_row["cumulative_used_bytes"], 0) if cumulative_row else 0
-    own_exhausted = 1 if total_bytes > 0 and cumulative >= total_bytes else 0
+    row = con.execute("SELECT panel_used_bytes FROM clients WHERE id=?", (client_id,)).fetchone()
+    current = to_int(row["panel_used_bytes"], 0) if row else 0
+    own_exhausted = int(total_bytes > 0 and current >= total_bytes)
 
     if enabled:
         con.execute(
@@ -453,7 +449,7 @@ def list_admin_clients(
         status = _client_status(local)
         is_online = bool(to_int(local.get("is_online"), 0))
         enabled = bool(to_int(local.get("enabled"), 1))
-        used = max(0, to_int(local.get("cumulative_used_bytes"), 0))
+        used = max(0, to_int(local.get("panel_used_bytes"), 0))
         limit = max(0, to_int(local.get("total_limit_bytes"), 0))
         percent = min(100.0, used / limit * 100.0) if limit > 0 else 0.0
         ids = parse_ids(local.get("inbound_ids"))
@@ -480,6 +476,7 @@ def list_admin_clients(
             "expires_in": _expiry_label(local.get("expire_at_ms")),
             "expire_at_ms": to_int(local.get("expire_at_ms"), 0),
             "used_bytes": used,
+            "total_used_bytes": max(0, to_int(local.get("cumulative_used_bytes"), 0)),
             "limit_bytes": limit,
             "usage_percent": round(percent, 4),
             "inbound_ids": ids,
@@ -672,9 +669,9 @@ def toggle_admin_client(
 ):
     _require_admin(xui_session)
     _sync_if_due()
+    require_verified_client_sync(client_id, "enabled or disabled")
     local = _admin_user(client_id)
     rep_id = to_int(local.get("seller_rep_id"), 0)
-    require_verified_client_sync(client_id, "enabled or disabled")
 
     if body.enabled:
         ok, reason = _can_enable(local)
@@ -710,51 +707,7 @@ def reset_admin_client_usage(
     xui_session: str | None = Cookie(default=None, alias=SESSION_COOKIE),
 ):
     _require_admin(xui_session)
-    require_verified_client_sync(client_id, "reset")
-    local = _admin_user(client_id)
-    email = str(local.get("email") or "")
-    xui = XUIClient()
-    errors: list[str] = []
-    ok = False
-    try:
-        xui.request("POST", "/panel/api/clients/resetTraffic/" + quote(email, safe=""))
-        ok = True
-    except Exception as exc:
-        errors.append(str(exc))
-
-    if not ok:
-        successes = 0
-        for iid in parse_ids(local.get("inbound_ids")):
-            try:
-                xui.request("POST", f"/panel/api/inbounds/{int(iid)}/resetClientTraffic/" + quote(email, safe=""))
-                successes += 1
-            except Exception as exc:
-                errors.append(f"inbound {iid}: {exc}")
-        ok = successes > 0
-
-    if not ok:
-        raise HTTPException(status_code=502, detail="x-ui traffic reset failed: " + " | ".join(errors[-8:]))
-
-    # Do not touch cumulative_used_bytes. Only reset the panel baseline.
-    with connect_db() as con:
-        if table_exists(con, "traffic_ledger"):
-            cols = table_columns(con, "traffic_ledger")
-            sets: list[str] = []
-            vals: list[Any] = []
-            for col in ("last_panel_up", "last_panel_down", "last_panel_total", "last_panel_used_bytes"):
-                if col in cols:
-                    sets.append(f"{col}=?")
-                    vals.append(0)
-            if "last_seen_at" in cols:
-                sets.append("last_seen_at=?")
-                vals.append(now_text())
-            if sets:
-                vals.append(int(client_id))
-                con.execute(f"UPDATE traffic_ledger SET {', '.join(sets)} WHERE client_id=?", tuple(vals))
-        con.execute("UPDATE clients SET panel_used_bytes=0, updated_at=? WHERE id=?", (now_text(), int(client_id)))
-        con.commit()
-
-    return {"ok": True, "note": "Panel traffic reset; representative cumulative usage preserved."}
+    return reset_verified_usage(client_id, _admin_user(client_id))
 
 
 @router.post("/clients/{client_id}/revoke-subscription")

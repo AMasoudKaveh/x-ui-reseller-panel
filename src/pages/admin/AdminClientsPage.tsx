@@ -1,3 +1,4 @@
+import ClientUsage from "../../components/ClientUsage";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Ban, CalendarDays, ChevronDown, Copy, Layers3, Link2, MoreVertical, PencilLine,
@@ -30,20 +31,6 @@ const EMPTY_SUMMARY: AdminClientsSummary = {
   disabled: 0,
   expired: 0
 };
-
-function formatBytes(value: number): string {
-  const n = Math.max(0, Number(value || 0));
-  if (n < 1024) return `${Math.round(n)} B`;
-  const units = ["KB", "MB", "GB", "TB", "PB"];
-  let v = n;
-  let i = -1;
-  do {
-    v /= 1024;
-    i += 1;
-  } while (v >= 1024 && i < units.length - 1);
-  const digits = v >= 100 ? 0 : v >= 10 ? 1 : 2;
-  return `${v.toFixed(digits)} ${units[i]}`;
-}
 
 function expiryText(value: string): string {
   if (value === "∞") return "No expiry";
@@ -251,13 +238,12 @@ export default function AdminClientsPage() {
       <section className="ac-table-card">
         <div className="ac-table-head"><div>Client</div><div>Owner</div><div>Status / Expire</div><div>Inbound</div><div>Data Usage</div><div/></div>
         {visible.map(c=>{
-          const percent = c.limit_bytes > 0 ? Math.min(100, c.usage_percent) : 0;
           return <div className="ac-row" key={c.id}>
             <div className="up-name-cell"><label className="up-check" onClick={event => event.stopPropagation()}><input type="checkbox" checked={selectedIds.has(c.id)} onChange={() => toggleSelected(c.id)}/><span/></label><span className={`up-presence ${c.online?"online":""}`}/><div className="up-username-line"><strong>{c.username}</strong><span>#{c.id}</span><span>{c.age}</span></div></div>
             <div><span className="ac-owner-chip">{c.owner}</span></div>
             <div className="up-status-cell"><span className={c.status==="Active"?"up-active-pill":"ac-disabled-pill"}><Wifi size={14}/>{c.status}</span><span className="up-expiry">{expiryText(c.expires_in)}</span></div>
             <div className="ac-inbound">{c.inbound}</div>
-            <div className="up-usage-cell"><div className="up-usage-progress"><div className="up-usage-fill" style={{width:`${percent}%`}}/></div><div className="up-usage-line"><span>{formatBytes(c.used_bytes)} / {c.limit_bytes ? formatBytes(c.limit_bytes) : "∞"}</span><span>Total: {formatBytes(c.used_bytes)}</span></div></div>
+            <ClientUsage used={c.used_bytes} limit={c.limit_bytes} lifetime={c.total_used_bytes} />
             <div className="up-actions" onClick={e=>e.stopPropagation()}>
               <button title="Copy Subscription" onClick={()=>void withAccess(c,"subscription")}><Link2 size={18}/></button>
               <button title="Copy Configs" onClick={()=>void withAccess(c,"configs")}><Copy size={18}/></button>

@@ -9,6 +9,7 @@ import sqlite3
 import threading
 import time
 from datetime import datetime
+from itertools import count
 from urllib.parse import quote
 
 from fastapi import APIRouter, Cookie, HTTPException
@@ -55,12 +56,15 @@ UUID_RE = re.compile(
 _SYNC_LOCK = threading.Lock()
 _RECONCILE_LOCK = threading.Lock()
 _CLIENT_LOCKS_GUARD = threading.Lock()
-_CLIENT_LOCKS: dict[int, threading.Lock] = {}
+_CLIENT_LOCKS: dict[int, threading.RLock] = {}
+# Only read/write a client's watermark while holding that client's lock.
+_OBSERVATIONS = count()
+_LAST_MUTATION: dict[int, int] = {}
 _LAST_SYNC_AT = 0.0
 _BG_TASK: asyncio.Task | None = None
 
 
-def _client_sync_lock(client_id: int) -> threading.Lock:
+def _client_sync_lock(client_id: int) -> threading.RLock:
     """Return the stable lock used to serialize one client's ledger updates.
 
     A full synchronization may take minutes on large installations. Keeping
@@ -72,7 +76,7 @@ def _client_sync_lock(client_id: int) -> threading.Lock:
     with _CLIENT_LOCKS_GUARD:
         lock = _CLIENT_LOCKS.get(key)
         if lock is None:
-            lock = threading.Lock()
+            lock = threading.RLock()
             _CLIENT_LOCKS[key] = lock
         return lock
 
@@ -1250,6 +1254,10 @@ def sync_one_client(
         )
     )
 
+    if not state.get("ok"):
+        # A missing X-UI row is not a zero or an observation. Keep its ledger.
+        return {"id": client_id, "panel_ok": False, "online": False}
+
     stamp = now_text()
 
     with connect_db() as con:
@@ -1297,6 +1305,22 @@ def sync_one_client(
             )
 
             if state.get("ok"):
+                if state_override is None and panel_used < previous_panel:
+                    # Re-read under the per-client lock before billing a drop.
+                    # Only suspected resets incur an extra read.
+                    current = _step7b_sqlite_snapshot([email])
+                    fresh = current[0].get(email) if current else None
+                    if fresh is None:
+                        if current is not None:
+                            return {"id": client_id, "panel_ok": False, "online": False}
+                        fresh = _direct_client_state(xui, local)
+                    panel_used = int(fresh["panel_used_bytes"])
+                    panel_up = int(fresh.get("panel_up_bytes") or 0)
+                    panel_down = int(fresh.get("panel_down_bytes") or 0)
+                    if panel_used >= previous_panel:
+                        # Discard the whole stale snapshot, including flags.
+                        return {"id": client_id, "panel_ok": False, "online": False}
+
                 if panel_used >= previous_panel:
                     delta = (
                         panel_used
@@ -1317,6 +1341,8 @@ def sync_one_client(
                         "panel_reset_detected"
                     )
                     reset_count += 1
+                    print(f"[counter-drop] client={client_id} previous={previous_panel} "
+                          f"current={panel_used} mutation={state_override is not None}", flush=True)
 
                 cumulative += max(
                     0,
@@ -2246,6 +2272,16 @@ def load_clients() -> list[dict]:
         ]
 
 
+_USAGE_KEYS = ("usedTraffic", "used_traffic", "used", "totalUsed", "total_used")
+_UP_KEYS = ("up", "upload", "uplink", "upBytes", "up_bytes")
+_DOWN_KEYS = ("down", "download", "downlink", "downBytes", "down_bytes")
+
+
+def _counter(record: dict, keys: tuple[str, ...]) -> int:
+    # Distinguish an explicit zero from an absent or incomplete sample.
+    return next((to_int(record[k], -1) for k in keys if record.get(k) is not None), -1)
+
+
 def _direct_client_state(
     xui: XUIClient,
     local: dict,
@@ -2263,22 +2299,19 @@ def _direct_client_state(
     if returned_email.casefold() != email.casefold():
         raise RuntimeError("x-ui returned a different client")
 
-    used = max(
-        0,
-        to_int(
-            obj.get("usedTraffic"),
-            first_number(
-                obj,
-                (
-                    "usedTraffic",
-                    "used_traffic",
-                    "used",
-                    "totalUsed",
-                    "total_used",
-                ),
-            ),
-        ),
-    )
+    used = _counter(obj, _USAGE_KEYS)
+    if not any(k in obj for k in _USAGE_KEYS):
+        used = max((_counter(item, _USAGE_KEYS) for item in flatten(obj)
+                    if isinstance(item, dict)), default=-1)
+        if used < 0:
+            for record in (obj, client, obj.get("traffic")):
+                if isinstance(record, dict):
+                    up, down = _counter(record, _UP_KEYS), _counter(record, _DOWN_KEYS)
+                    if up >= 0 and down >= 0:
+                        used = up + down
+                        break
+    if used < 0:
+        raise RuntimeError("Missing or invalid x-ui client traffic")
 
     return {
         "ok": True,
@@ -2459,6 +2492,7 @@ def sync_client_for_mutation(
         }
 
     finally:
+        _LAST_MUTATION[int(client_id)] = next(_OBSERVATIONS)
         client_lock.release()
 
 
@@ -2527,6 +2561,9 @@ def sync_all(
     try:
         ensure_live_schema()
 
+        # Rows and counters are fetched before acquiring individual locks.
+        # An intervening edit can already have committed a newer observation.
+        snapshot_order = next(_OBSERVATIONS)
         rows = load_clients()
 
         try:
@@ -2556,6 +2593,8 @@ def sync_all(
                 # Serialize only this ledger row. A renewal for another user
                 # no longer waits for the complete synchronization pass.
                 with client_lock:
+                    if _LAST_MUTATION.get(int(row["id"]), -1) >= snapshot_order:
+                        continue
                     result = sync_one_client(
                         xui,
                         row,
@@ -3118,9 +3157,12 @@ def _step7b_build_snapshot(xui: XUIClient, known_emails: list[str]):
             if inbound_id > 0 and inbound_id not in state["inbound_ids"]:
                 state["inbound_ids"].append(inbound_id)
 
-            up = first_number(stat, ("up", "upload", "uplink", "upBytes", "up_bytes"))
-            down = first_number(stat, ("down", "download", "downlink", "downBytes", "down_bytes"))
-            used = first_number(stat, ("used", "usage", "totalUsed", "total_used", "traffic", "traffic_used"))
+            up, down = _counter(stat, _UP_KEYS), _counter(stat, _DOWN_KEYS)
+            used = _counter(stat, _USAGE_KEYS + ("usage", "traffic", "traffic_used"))
+            if used < 0 and (up < 0 or down < 0):
+                continue
+            state["has_counters"] = True
+            up, down = max(0, up), max(0, down)
             # Keep current x-ui usage.
             # Do not sum the same client traffic across multiple inbounds.
             # Prefer explicit used value when x-ui provides it.
@@ -3165,6 +3207,7 @@ def _step7b_build_snapshot(xui: XUIClient, known_emails: list[str]):
             if last_online > 0 and abs(current_ms - last_online) <= recent_ms:
                 state["online_hint"] = True
 
+    snapshot = {k: v for k, v in snapshot.items() if v.get("has_counters")}
     for state in snapshot.values():
         # Only fallback to up+down if x-ui did not provide usage.
         # Avoid replacing explicit traffic with duplicated inbound totals.

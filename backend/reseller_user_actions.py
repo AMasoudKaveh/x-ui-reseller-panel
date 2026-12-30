@@ -690,7 +690,25 @@ def reset_usage(client_id: int, xui_session: str | None = Cookie(default=None, a
     rep = get_reseller_from_session(xui_session)
     rep_id = int(rep["id"])
     local = owned_user(client_id, rep_id)
-    require_verified_client_sync(client_id, "reset")
+    return reset_verified_usage(client_id, local)
+
+
+def reset_verified_usage(client_id: int, local: dict) -> dict:
+    from backend.reseller_live_quota import _client_sync_lock, sync_client_for_mutation
+
+    # Hold the same lock from the final sample through the confirmed reset.
+    # A reply from the reset endpoint alone does not prove a counter changed.
+    with _client_sync_lock(client_id):
+        before = require_verified_client_sync(client_id, "reset")["client"]
+        _reset_upstream(local)
+        after = sync_client_for_mutation(client_id, run_reconcile=False)
+        previous = before["panel_used_bytes"]
+        if not after.get("ok") or (previous and after["client"]["panel_used_bytes"] >= previous):
+            raise HTTPException(502, "X-UI has not confirmed the traffic reset. Refresh before retrying.")
+    return {"ok": True, "note": "Panel traffic reset; representative cumulative usage preserved."}
+
+
+def _reset_upstream(local: dict) -> None:
     email = str(local.get("email") or "")
     xui = XUIClient()
     errors = []
@@ -712,24 +730,6 @@ def reset_usage(client_id: int, xui_session: str | None = Cookie(default=None, a
     if not ok:
         raise HTTPException(502, "x-ui traffic reset failed: " + " | ".join(errors[-8:]))
 
-    # cumulative_used_bytes intentionally stays untouched.
-    with connect_db() as con:
-        if table_exists(con, "traffic_ledger"):
-            cols = table_columns(con, "traffic_ledger")
-            sets, vals = [], []
-            for col in ("last_panel_up", "last_panel_down", "last_panel_total", "last_panel_used_bytes"):
-                if col in cols:
-                    sets.append(f"{col}=?")
-                    vals.append(0)
-            if "last_seen_at" in cols:
-                sets.append("last_seen_at=?")
-                vals.append(now_text())
-            if sets:
-                vals.append(int(client_id))
-                con.execute(f"UPDATE traffic_ledger SET {', '.join(sets)} WHERE client_id=?", tuple(vals))
-        con.execute("UPDATE clients SET updated_at=? WHERE id=? AND seller_rep_id=?", (now_text(), int(client_id), rep_id))
-        con.commit()
-    return {"ok": True, "note": "Panel traffic reset; representative cumulative usage preserved."}
 
 
 @router.post("/users/{client_id}/revoke-subscription")

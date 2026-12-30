@@ -360,7 +360,8 @@ def get_user_stats(
                   ) > 0
 
                   AND COALESCE(
-                    l.cumulative_used_bytes,
+                    c.panel_used_bytes,
+                    l.last_panel_used_bytes,
                     0
                   ) >= c.total_limit_bytes
 
